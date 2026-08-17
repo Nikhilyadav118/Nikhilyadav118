@@ -10,7 +10,7 @@ import { probeDuration } from "../src/lib/ai/video/ffmpeg";
 import path from "node:path";
 import { storageRoot } from "../src/lib/storage";
 
-test("pipeline builds a preview movie with scenes, shots, timeline and render", { timeout: 180000 }, async () => {
+test("pipeline builds a preview movie with scenes, shots, timeline and render", { timeout: 300000 }, async () => {
   const email = `test-${Date.now()}@myme.studio`;
   const user = await prisma.user.create({
     data: {
@@ -28,6 +28,7 @@ test("pipeline builds a preview movie with scenes, shots, timeline and render", 
     durationSec: 120,
     visualStyle: "Cinematic Realism",
     aspectRatio: "16:9",
+    outputResolution: "4K",
   });
   await runPipeline(project.id, user.id);
   const loaded = await prisma.project.findUniqueOrThrow({
@@ -45,4 +46,8 @@ test("pipeline builds a preview movie with scenes, shots, timeline and render", 
   const file = path.join(storageRoot(), project.id, "exports", "final.mp4");
   const duration = await probeDuration(file);
   assert.ok(duration >= 100, `expected ~120s, got ${duration}`);
+  const { probeSize } = require("../src/lib/ai/video/ffmpeg");
+  const size = await probeSize(file);
+  assert.equal(size.width, 3840);
+  assert.equal(size.height, 2160);
 });

@@ -157,6 +157,7 @@ model Project {
   durationSec Int
   visualStyle String
   aspectRatio String        @default("16:9")
+  outputResolution String   @default("4K")
   storyPrompt String        @db.Text
   status      ProjectStatus @default(DRAFT)
   progress    Int           @default(0)

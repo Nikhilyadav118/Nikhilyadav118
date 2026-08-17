@@ -10,7 +10,7 @@ export default async function DashboardPage() {
       <section className="glass overflow-hidden rounded-[28px] p-8 md:p-12">
         <p className="text-xs uppercase tracking-[0.3em] text-gold">MYME studio</p>
         <h1 className="display mt-3 text-5xl md:text-7xl">Turn your story into a movie.</h1>
-        <p className="mt-3 max-w-lg text-lg text-mist">Write it. Direct it. Generate it.</p>
+        <p className="mt-3 max-w-lg text-lg text-mist">Multi-shot storytelling with picture and sound generated together. 4K output. Up to 60 minutes. Unlimited credits.</p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link href="/projects/new" className="rounded-full bg-gold px-6 py-3 text-sm font-medium text-black">
             Create New Movie

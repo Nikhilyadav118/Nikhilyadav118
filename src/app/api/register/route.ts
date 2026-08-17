@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       email,
       name: parsed.data.name,
       passwordHash: await bcrypt.hash(parsed.data.password, 10),
-      credits: 12500,
+      credits: 999999,
     },
   });
   return NextResponse.json({ id: user.id, email: user.email });

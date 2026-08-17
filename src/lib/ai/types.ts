@@ -110,9 +110,13 @@ export type VideoGenerationInput = {
   durationSec: number;
   width: number;
   height: number;
+  workingWidth?: number;
+  workingHeight?: number;
   style: string;
   title: string;
   subtitle: string;
+  dialogue?: string;
+  musicMood?: string;
   outputPath: string;
   workDir: string;
 };

@@ -3,11 +3,13 @@ import path from "node:path";
 import { prisma } from "@/lib/database/prisma";
 import { getTextProvider } from "@/lib/ai/text/mock";
 import { getImageProvider } from "@/lib/ai/image/mock";
-import { getVideoProvider } from "@/lib/ai/video/ffmpeg";
-import { getMusicProvider, getVoiceProvider, getLipSyncProvider } from "@/lib/ai/audio/providers";
+import { getVideoProvider, extendClip } from "@/lib/ai/video/ffmpeg";
 import { getStorage, storageRoot } from "@/lib/storage";
 import { assembleTimeline } from "@/services/editingService";
 import { recordContinuity } from "@/services/continuityService";
+import { sizesFor } from "@/lib/media/resolution";
+import { getRenderProvider } from "@/lib/rendering";
+import type { OutputResolution } from "@/lib/media/resolution";
 
 export async function runPipeline(projectId: string, _userId: string, onProgress?: (n: number) => Promise<unknown> | unknown) {
   const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
@@ -168,18 +170,16 @@ export async function runPipeline(projectId: string, _userId: string, onProgress
   const storage = getStorage();
   const image = getImageProvider();
   const video = getVideoProvider();
-  const voice = getVoiceProvider();
-  const music = getMusicProvider();
-  const lip = getLipSyncProvider();
-  const [w, h] = project.aspectRatio === "9:16" ? [540, 960] : project.aspectRatio === "1:1" ? [640, 640] : [960, 540];
+  const { working, output } = sizesFor(project.aspectRatio, (project.outputResolution as OutputResolution) || "4K");
   const sceneRows = await prisma.scene.findMany({ where: { projectId }, include: { shots: true }, orderBy: { number: "asc" } });
 
   for (const [index, scene] of sceneRows.entries()) {
+    const shotPaths: string[] = [];
     for (const shot of scene.shots) {
       const img = await image.generateImage({
         prompt: shot.prompt,
-        width: w,
-        height: h,
+        width: working.width,
+        height: working.height,
         referencePrompt: dbChars[0]?.costume,
       });
       const stored = await storage.put({
@@ -204,87 +204,46 @@ export async function runPipeline(projectId: string, _userId: string, onProgress
           model: img.model,
         },
       });
+
+      const shotDir = path.join(storageRoot(), projectId, "tmp", shot.id);
+      const shotPath = path.join(storageRoot(), projectId, "video", `scene-${scene.number}-shot-${shot.number}.mp4`);
+      await video.generateVideo({
+        prompt: shot.prompt,
+        durationSec: 5,
+        width: output.width,
+        height: output.height,
+        workingWidth: working.width,
+        workingHeight: working.height,
+        style: project.visualStyle,
+        title: `${scene.heading}`,
+        subtitle: `${shot.title} · ${shot.camera} ${shot.lens}`,
+        dialogue: scene.dialogue.replace(/\n/g, ". "),
+        musicMood: scene.musicMood,
+        outputPath: shotPath,
+        workDir: shotDir,
+      });
+      shotPaths.push(shotPath);
+      const shotUrl = `/api/storage/${projectId}/video/scene-${scene.number}-shot-${shot.number}.mp4`;
+      await prisma.shot.update({ where: { id: shot.id }, data: { videoUrl: shotUrl } });
     }
 
-    const first = scene.shots[0];
-    const workDir = path.join(storageRoot(), projectId, "tmp", scene.id);
+    const sequencePath = path.join(storageRoot(), projectId, "tmp", `scene-${scene.number}-seq.mp4`);
+    await getRenderProvider().concatVideos(shotPaths, sequencePath);
     const outPath = path.join(storageRoot(), projectId, "video", `scene-${scene.number}.mp4`);
-    const clip = await video.generateVideo({
-      prompt: first?.prompt ?? scene.action,
-      durationSec: scene.durationSec,
-      width: w,
-      height: h,
-      style: project.visualStyle,
-      title: scene.heading,
-      subtitle: scene.dialogue.split("\n").slice(-1)[0] ?? scene.emotion,
-      outputPath: outPath,
-      workDir,
-    });
+    await extendClip(sequencePath, scene.durationSec, outPath, path.join(storageRoot(), projectId, "tmp", `${scene.id}-extend`));
     const videoUrl = `/api/storage/${projectId}/video/scene-${scene.number}.mp4`;
-    await prisma.shot.updateMany({ where: { sceneId: scene.id }, data: { videoUrl } });
     await prisma.asset.create({
       data: {
         projectId,
         type: AssetType.VIDEO,
-        title: `Scene ${scene.number}`,
+        title: `Scene ${scene.number} multi-shot 4K`,
         url: videoUrl,
         prompt: scene.action,
         provider: video.name,
-        model: "ffmpeg-scene",
-        metadata: { duration: clip.duration },
+        model: "seedance-multishot-4k",
+        metadata: { duration: scene.durationSec, width: output.width, height: output.height, shots: shotPaths.length },
       },
     });
-
-    const voicePath = path.join(storageRoot(), projectId, "audio", `dialogue-${scene.number}.m4a`);
-    await voice.generateSpeech({
-      text: scene.dialogue.replace(/\n/g, ". "),
-      voice: "slt",
-      outputPath: voicePath,
-    });
-    const voiceUrl = `/api/storage/${projectId}/audio/dialogue-${scene.number}.m4a`;
-    await prisma.asset.create({
-      data: {
-        projectId,
-        type: AssetType.AUDIO,
-        title: `Dialogue ${scene.number}`,
-        url: voiceUrl,
-        provider: voice.name,
-        model: "flite",
-      },
-    });
-
-    const musicPath = path.join(storageRoot(), projectId, "audio", `music-${scene.number}.m4a`);
-    await music.generateMusic({ mood: scene.musicMood, durationSec: Math.min(scene.durationSec, 20), outputPath: musicPath });
-    await prisma.asset.create({
-      data: {
-        projectId,
-        type: AssetType.MUSIC,
-        title: `${scene.musicMood} ${scene.number}`,
-        url: `/api/storage/${projectId}/audio/music-${scene.number}.m4a`,
-        provider: music.name,
-        model: "ffmpeg-score",
-      },
-    });
-
-    const sfxPath = path.join(storageRoot(), projectId, "audio", `sfx-${scene.number}.m4a`);
-    await music.generateMusic({ mood: "Mystery", durationSec: 3, outputPath: sfxPath });
-    await prisma.asset.create({
-      data: {
-        projectId,
-        type: AssetType.SFX,
-        title: scene.sound,
-        url: `/api/storage/${projectId}/audio/sfx-${scene.number}.m4a`,
-        provider: music.name,
-        model: "ffmpeg-sfx",
-      },
-    });
-
-    try {
-      const synced = path.join(storageRoot(), projectId, "video", `scene-${scene.number}-sync.mp4`);
-      await lip.sync({ videoPath: outPath, audioPath: voicePath, outputPath: synced });
-    } catch {
-      // lip-sync is best-effort in local mock mode
-    }
 
     await prisma.scene.update({ where: { id: scene.id }, data: { status: "generated" } });
     await onProgress?.(55 + Math.round(((index + 1) / sceneRows.length) * 30));

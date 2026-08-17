@@ -4,14 +4,15 @@ import { prisma } from "@/lib/database/prisma";
 import { getImageProvider } from "@/lib/ai/image/mock";
 import { getVideoProvider } from "@/lib/ai/video/ffmpeg";
 import { getStorage, storageRoot } from "@/lib/storage";
+import { sizesFor, type OutputResolution } from "@/lib/media/resolution";
 
 export async function generateShotMedia(shotId: string, type: JobType) {
   const shot = await prisma.shot.findUniqueOrThrow({ where: { id: shotId }, include: { scene: true, project: true } });
   const storage = getStorage();
-  const [w, h] = shot.project.aspectRatio === "9:16" ? [540, 960] : [960, 540];
+  const { working, output } = sizesFor(shot.project.aspectRatio, (shot.project.outputResolution as OutputResolution) || "4K");
   if (type === JobType.IMAGE_GENERATION) {
     const image = getImageProvider();
-    const img = await image.generateImage({ prompt: shot.prompt, width: w, height: h });
+    const img = await image.generateImage({ prompt: shot.prompt, width: working.width, height: working.height });
     const stored = await storage.put({
       projectId: shot.projectId,
       category: "keyframes",
@@ -39,11 +40,15 @@ export async function generateShotMedia(shotId: string, type: JobType) {
     await video.generateVideo({
       prompt: shot.prompt,
       durationSec: shot.durationSec,
-      width: w,
-      height: h,
+      width: output.width,
+      height: output.height,
+      workingWidth: working.width,
+      workingHeight: working.height,
       style: shot.project.visualStyle,
       title: shot.title,
       subtitle: shot.scene.heading,
+      dialogue: shot.scene.dialogue.replace(/\n/g, ". "),
+      musicMood: shot.scene.musicMood,
       outputPath,
       workDir,
     });

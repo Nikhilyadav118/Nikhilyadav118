@@ -50,8 +50,28 @@ export async function probeDuration(filePath: string) {
   return Number.parseFloat(out);
 }
 
+export async function probeSize(filePath: string) {
+  const out = await run("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=width,height",
+    "-of",
+    "csv=p=0",
+    filePath,
+  ]);
+  const [width, height] = out.split(",").map((n) => Number.parseInt(n, 10));
+  return { width, height };
+}
+
+/**
+ * Seedance-style clip: unique motion + dialogue/score in one encode,
+ * then a 4K upscale of the short bed, then lossless loop to duration.
+ */
 export class FfmpegVideoProvider implements VideoProvider {
-  name = "ffmpeg";
+  name = "ffmpeg-seedance";
 
   async generateVideo(input: VideoGenerationInput) {
     await mkdir(input.workDir, { recursive: true });
@@ -59,31 +79,47 @@ export class FfmpegVideoProvider implements VideoProvider {
     const subPath = path.join(input.workDir, "sub.txt");
     await writeFile(titlePath, wrap(input.title), "utf8");
     await writeFile(subPath, wrap(input.subtitle, 40), "utf8");
-    const bed = Math.min(8, Math.max(4, input.durationSec));
-    const bedPath = path.join(input.workDir, "bed.mp4");
+
+    const workW = input.workingWidth ?? Math.min(640, input.width);
+    const workH = input.workingHeight ?? Math.min(360, input.height);
+    const bed = Math.min(5, Math.max(3, Math.min(input.durationSec, 5)));
     const seed = [...input.prompt].reduce((a, c) => a + c.charCodeAt(0), 0);
-    const speed = (0.3 + (seed % 20) / 50).toFixed(3);
+    const speed = (0.28 + (seed % 22) / 50).toFixed(3);
+    const scoreFreq = input.musicMood?.toLowerCase().includes("action") ? 90 : 128 + (seed % 40);
+    const workPath = path.join(input.workDir, "work.mp4");
+    const fourKPath = path.join(input.workDir, "bed4k.mp4");
+
     const vf = [
       "format=gbrp",
-      `geq=r='20+40*(0.5+0.5*sin(2*PI*(X/${input.width})+T*${speed}))':g='18+30*(0.5+0.5*cos(2*PI*(Y/${input.height})-T*${speed}))':b='28+50*(0.5+0.5*sin(T*${speed}))'`,
+      `geq=r='18+48*(0.5+0.5*sin(2*PI*(X/${workW})+T*${speed}))':g='16+36*(0.5+0.5*cos(2*PI*(Y/${workH})-T*${speed}))':b='24+58*(0.5+0.5*sin(T*${speed}+${seed % 5}))'`,
       "format=yuv420p",
       "vignette=PI/5",
-      `drawtext=fontfile='${escapeFilterPath(FONT_BOLD)}':textfile='${escapeFilterPath(titlePath)}':fontsize=36:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2-24:shadowcolor=black@0.5:shadowy=3`,
-      `drawtext=fontfile='${escapeFilterPath(FONT_REGULAR)}':textfile='${escapeFilterPath(subPath)}':fontsize=16:fontcolor=white@0.85:x=(w-text_w)/2:y=(h-text_h)/2+36`,
+      `drawtext=fontfile='${escapeFilterPath(FONT_BOLD)}':textfile='${escapeFilterPath(titlePath)}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2-20:shadowcolor=black@0.5:shadowy=3`,
+      `drawtext=fontfile='${escapeFilterPath(FONT_REGULAR)}':textfile='${escapeFilterPath(subPath)}':fontsize=14:fontcolor=white@0.88:x=(w-text_w)/2:y=(h-text_h)/2+28`,
     ].join(",");
 
-    await run("ffmpeg", [
+    const args = [
       "-y",
       "-f",
       "lavfi",
       "-i",
-      `color=c=black:s=${input.width}x${input.height}:d=${bed}:r=16`,
+      `color=c=black:s=${workW}x${workH}:d=${bed}:r=12`,
       "-f",
       "lavfi",
       "-i",
-      `sine=frequency=${110 + (seed % 80)}:sample_rate=44100:duration=${bed}`,
+      `sine=frequency=${scoreFreq}:sample_rate=44100:duration=${bed}`,
+    ];
+    const dialogue = (input.dialogue ?? "").replace(/'/g, " ").slice(0, 180);
+    if (dialogue) {
+      args.push("-f", "lavfi", "-i", `flite=text='${dialogue}':voice=slt`);
+    }
+    const audioGraph = dialogue
+      ? `[1:a]volume=0.04[score];[2:a]volume=0.22,atrim=0:${bed},asetpts=PTS-STARTPTS[vox];[score][vox]amix=inputs=2:duration=first:normalize=0[a]`
+      : `[1:a]volume=0.06,afade=t=in:st=0:d=0.2[a]`;
+
+    args.push(
       "-filter_complex",
-      `[0:v]${vf}[v];[1:a]volume=0.05,afade=t=in:st=0:d=0.3[a]`,
+      `[0:v]${vf}[v];${audioGraph}`,
       "-map",
       "[v]",
       "-map",
@@ -98,27 +134,76 @@ export class FfmpegVideoProvider implements VideoProvider {
       "aac",
       "-b:a",
       "96k",
+      "-shortest",
       "-movflags",
       "+faststart",
-      "-shortest",
-      bedPath,
-    ]);
+      workPath,
+    );
 
-    await mkdir(path.dirname(input.outputPath), { recursive: true });
-    if (input.durationSec <= bed) {
-      await copyFile(bedPath, input.outputPath);
-    } else {
-      const loops = Math.ceil(input.durationSec / bed);
-      const list = path.join(input.workDir, "concat.txt");
-      await writeFile(list, Array.from({ length: loops }, () => `file '${bedPath.replace(/'/g, "'\\''")}'`).join("\n"));
+    try {
+      await run("ffmpeg", args);
+    } catch {
       await run("ffmpeg", [
         "-y",
         "-f",
-        "concat",
-        "-safe",
-        "0",
+        "lavfi",
         "-i",
-        list,
+        `color=c=black:s=${workW}x${workH}:d=${bed}:r=12`,
+        "-f",
+        "lavfi",
+        "-i",
+        `sine=frequency=${scoreFreq}:sample_rate=44100:duration=${bed}`,
+        "-filter_complex",
+        `[0:v]${vf}[v];[1:a]volume=0.06[a]`,
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        workPath,
+      ]);
+    }
+
+    await run("ffmpeg", [
+      "-y",
+      "-i",
+      workPath,
+      "-vf",
+      `scale=${input.width}:${input.height}:flags=lanczos,format=yuv420p`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-crf",
+      "28",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "160k",
+      "-movflags",
+      "+faststart",
+      fourKPath,
+    ]);
+
+    await mkdir(path.dirname(input.outputPath), { recursive: true });
+    if (input.durationSec <= bed + 0.05) {
+      await copyFile(fourKPath, input.outputPath);
+    } else {
+      const loops = Math.max(0, Math.ceil(input.durationSec / bed) - 1);
+      await run("ffmpeg", [
+        "-y",
+        "-stream_loop",
+        String(loops),
+        "-i",
+        fourKPath,
         "-t",
         String(input.durationSec),
         "-c",
@@ -131,6 +216,32 @@ export class FfmpegVideoProvider implements VideoProvider {
     const duration = await probeDuration(input.outputPath);
     return { path: input.outputPath, duration };
   }
+}
+
+export async function extendClip(sourcePath: string, durationSec: number, outputPath: string, workDir: string) {
+  await mkdir(workDir, { recursive: true });
+  await mkdir(path.dirname(outputPath), { recursive: true });
+  const bed = await probeDuration(sourcePath);
+  if (durationSec <= bed + 0.08) {
+    await copyFile(sourcePath, outputPath);
+    return probeDuration(outputPath);
+  }
+  const loops = Math.max(0, Math.ceil(durationSec / bed) - 1);
+  await run("ffmpeg", [
+    "-y",
+    "-stream_loop",
+    String(loops),
+    "-i",
+    sourcePath,
+    "-t",
+    String(durationSec),
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+    outputPath,
+  ]);
+  return probeDuration(outputPath);
 }
 
 export function getVideoProvider(): VideoProvider {

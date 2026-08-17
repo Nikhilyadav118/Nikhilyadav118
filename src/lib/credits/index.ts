@@ -1,31 +1,38 @@
 import { prisma } from "@/lib/database/prisma";
 import { AppError } from "@/lib/errors";
 
+export const UNLIMITED_CREDITS = process.env.UNLIMITED_CREDITS !== "false";
+
 export const CREDIT_COSTS = {
-  STORY_GENERATION: 40,
-  SCREENPLAY_GENERATION: 60,
-  CHARACTER_GENERATION: 30,
-  LOCATION_GENERATION: 20,
-  SCENE_GENERATION: 40,
-  SHOT_GENERATION: 40,
-  IMAGE_GENERATION: 15,
-  VIDEO_GENERATION: 25,
-  VOICE_GENERATION: 12,
-  LIP_SYNC: 20,
-  MUSIC_GENERATION: 18,
-  SFX_GENERATION: 8,
-  TIMELINE_ASSEMBLY: 10,
-  RENDER: 50,
-  UPSCALING: 35,
-  PIPELINE: 180,
+  STORY_GENERATION: 0,
+  SCREENPLAY_GENERATION: 0,
+  CHARACTER_GENERATION: 0,
+  LOCATION_GENERATION: 0,
+  SCENE_GENERATION: 0,
+  SHOT_GENERATION: 0,
+  IMAGE_GENERATION: 0,
+  VIDEO_GENERATION: 0,
+  VOICE_GENERATION: 0,
+  LIP_SYNC: 0,
+  MUSIC_GENERATION: 0,
+  SFX_GENERATION: 0,
+  TIMELINE_ASSEMBLY: 0,
+  RENDER: 0,
+  UPSCALING: 0,
+  PIPELINE: 0,
 } as const;
 
-export async function estimateCost(type: keyof typeof CREDIT_COSTS, multiplier = 1) {
-  return CREDIT_COSTS[type] * multiplier;
+export async function estimateCost(_type: keyof typeof CREDIT_COSTS, _multiplier = 1) {
+  return 0;
 }
 
 export async function chargeCredits(userId: string, amount: number, reason: string, jobId?: string) {
-  if (amount <= 0) return;
+  if (UNLIMITED_CREDITS || amount <= 0) {
+    await prisma.creditTransaction.create({
+      data: { userId, amount: 0, reason: `${reason} (unlimited)`, jobId },
+    });
+    return;
+  }
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError("User not found", "NOT_FOUND");
   if (user.credits < amount) {

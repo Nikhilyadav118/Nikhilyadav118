@@ -9,7 +9,7 @@
     "start": "next start -H 0.0.0.0 -p 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/story.test.ts test/credits.test.ts test/pipeline.test.ts",
+    "test": "tsx --test test/story.test.ts test/credits.test.ts test/pipeline.test.ts test/video4k.test.ts",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",

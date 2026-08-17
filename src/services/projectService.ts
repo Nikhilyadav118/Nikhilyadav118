@@ -9,6 +9,7 @@ export const DURATIONS = [
   { label: "10 min", seconds: 600 },
   { label: "20 min", seconds: 1200 },
   { label: "30 min", seconds: 1800 },
+  { label: "60 min", seconds: 3600 },
 ] as const;
 
 export async function createProject(userId: string, input: {
@@ -19,6 +20,7 @@ export async function createProject(userId: string, input: {
   durationSec: number;
   visualStyle: string;
   aspectRatio: string;
+  outputResolution?: string;
 }) {
   if (!input.title.trim() || !input.storyPrompt.trim()) {
     throw new AppError("Title and story are required", "VALIDATION");
@@ -32,6 +34,7 @@ export async function createProject(userId: string, input: {
       durationSec: input.durationSec,
       visualStyle: input.visualStyle,
       aspectRatio: input.aspectRatio,
+      outputResolution: input.outputResolution === "1080p" ? "1080p" : "4K",
       storyPrompt: input.storyPrompt.trim(),
       status: ProjectStatus.DRAFT,
       movie: { create: { title: input.title.trim(), runtimeSec: input.durationSec } },

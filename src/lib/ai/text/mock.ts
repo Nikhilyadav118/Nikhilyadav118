@@ -28,7 +28,8 @@ function sceneCount(durationSec: number) {
   if (durationSec <= 300) return 6;
   if (durationSec <= 600) return 8;
   if (durationSec <= 1200) return 12;
-  return 15;
+  if (durationSec <= 1800) return 12;
+  return 8;
 }
 
 function dialogueFor(language: MovieIdea["language"], speaker: string, lineEn: string, lineTe: string, lineHi: string) {
@@ -263,9 +264,9 @@ export class MockTextProvider implements TextProvider {
       { title: "Over-the-shoulder dialogue", camera: "OTS", lens: "50mm", framing: "OTS", movement: "locked off", subject: scene.characters.join(" / ") },
       { title: "Cinematic push-in", camera: "push-in", lens: "35mm", framing: "medium-close", movement: "push-in", subject: scene.locationName },
     ];
-    const count = Math.min(7, Math.max(3, Math.round(scene.durationSec / 12)));
+    const count = Math.min(4, Math.max(3, Math.round(Math.min(scene.durationSec, 48) / 12)));
     const slice = templates.slice(0, count);
-    const each = Math.max(2, Math.round(scene.durationSec / slice.length));
+    const each = Math.max(4, Math.round(scene.durationSec / slice.length));
     return slice.map((shot, i) => ({
       number: i + 1,
       ...shot,

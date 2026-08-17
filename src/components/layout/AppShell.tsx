@@ -7,15 +7,15 @@ const links = [
   ["Dashboard", "/dashboard"],
   ["Projects", "/projects"],
   ["Create", "/projects/new"],
-          ["Director", "/director"],
-          ["Queue", "/queue"],
+  ["Director", "/director"],
+  ["Queue", "/queue"],
   ["Library", "/assets"],
   ["Settings", "/settings"],
 ];
 
 export function AppShell({
   children,
-  credits,
+  credits: _credits,
   name,
 }: {
   children: React.ReactNode;
@@ -35,7 +35,7 @@ export function AppShell({
             ))}
           </nav>
           <div className="flex items-center gap-3">
-            <span className="rounded-full border border-gold/30 px-3 py-1 text-xs text-gold">Credits {credits.toLocaleString()}</span>
+            <span className="rounded-full border border-gold/30 px-3 py-1 text-xs text-gold">Unlimited credits</span>
             <span className="hidden text-sm text-mist sm:block">{name}</span>
             <form
               action={async () => {

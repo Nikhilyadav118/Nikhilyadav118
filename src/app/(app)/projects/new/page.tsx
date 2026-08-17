@@ -11,22 +11,23 @@ const durations = [
   { label: "10 min", seconds: 600 },
   { label: "20 min", seconds: 1200 },
   { label: "30 min", seconds: 1800 },
+  { label: "60 min", seconds: 3600 },
 ];
 
 export default function NewMoviePage() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [cost] = useState(180);
   const [form, setForm] = useState({
     title: "Shadow Blood",
     storyPrompt:
       "A young police officer discovers a secret criminal network operating inside Hyderabad.",
     genre: "Thriller",
     language: "TE",
-    durationSec: 120,
+    durationSec: 3600,
     visualStyle: "Cinematic Realism",
     aspectRatio: "16:9",
+    outputResolution: "4K",
   });
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
@@ -96,6 +97,13 @@ export default function NewMoviePage() {
             </select>
           </label>
           <label className="text-sm">
+            Output
+            <select className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2" value={form.outputResolution} onChange={(e) => set("outputResolution", e.target.value)}>
+              <option value="4K">4K (3840×2160)</option>
+              <option value="1080p">1080p preview</option>
+            </select>
+          </label>
+          <label className="text-sm md:col-span-2">
             Visual style
             <select className="mt-1 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2" value={form.visualStyle} onChange={(e) => set("visualStyle", e.target.value)}>
               {styles.map((s) => (
@@ -111,7 +119,7 @@ export default function NewMoviePage() {
             </button>
           ))}
         </div>
-        <p className="text-sm text-mist">Estimated cost: {cost} credits for the full production pipeline.</p>
+        <p className="text-sm text-mist">Unlimited generation. Multi-shot picture and sound are encoded together, then delivered as 4K up to 60 minutes.</p>
         {error && <p className="text-sm text-red-300">{error}</p>}
         <Button onClick={build} disabled={pending}>
           {pending ? "Building your movie…" : "Build My Movie"}

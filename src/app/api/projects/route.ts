@@ -19,9 +19,10 @@ export async function POST(request: Request) {
     storyPrompt: String(body.storyPrompt ?? ""),
     genre: String(body.genre ?? "Thriller"),
     language: (body.language as LanguageCode) || "EN",
-    durationSec: Number(body.durationSec ?? 1200),
+    durationSec: Number(body.durationSec ?? 3600),
     visualStyle: String(body.visualStyle ?? "Cinematic Realism"),
     aspectRatio: String(body.aspectRatio ?? "16:9"),
+    outputResolution: String(body.outputResolution ?? "4K"),
   });
   return NextResponse.json(project, { status: 201 });
 }

@@ -1,6 +1,6 @@
 import { Prisma, JobStatus, JobType } from "@prisma/client";
 import { prisma } from "@/lib/database/prisma";
-import { chargeCredits, CREDIT_COSTS } from "@/lib/credits";
+import { chargeCredits } from "@/lib/credits";
 import { AppError } from "@/lib/errors";
 import { runPipeline } from "@/services/pipelineService";
 import { applyDirectorCommand } from "@/services/directorService";
@@ -17,7 +17,7 @@ export async function enqueueJob(input: {
   shotId?: string;
   cost?: number;
 }) {
-  const cost = input.cost ?? CREDIT_COSTS[input.type] ?? 10;
+  const cost = input.cost ?? 0;
   const job = await prisma.generationJob.create({
     data: {
       userId: input.userId,
