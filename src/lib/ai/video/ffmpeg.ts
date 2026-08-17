@@ -2,9 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile, copyFile } from "node:fs/promises";
 import path from "node:path";
 import type { VideoProvider, VideoGenerationInput } from "@/lib/ai/types";
-
-const FONT_BOLD = "/usr/share/fonts/truetype/macos/Inter-Bold.ttf";
-const FONT_REGULAR = "/usr/share/fonts/truetype/macos/Inter-Regular.ttf";
+import { getImageProvider } from "@/lib/ai/image";
 
 function run(command: string, args: string[]) {
   return new Promise<string>((resolve, reject) => {
@@ -24,25 +22,6 @@ function run(command: string, args: string[]) {
       else reject(new Error(`${command} failed (${code}): ${stderr.trim()}`));
     });
   });
-}
-
-function escapeFilterPath(filePath: string) {
-  return filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
-}
-
-function wrap(text: string, max = 28) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > max && current) {
-      lines.push(current);
-      current = word;
-    } else current = next;
-  }
-  if (current) lines.push(current);
-  return lines.slice(0, 3).join("\n");
 }
 
 export async function probeDuration(filePath: string) {
@@ -66,44 +45,65 @@ export async function probeSize(filePath: string) {
   return { width, height };
 }
 
+function stillDims(input: VideoGenerationInput) {
+  const ar = input.width / Math.max(input.height, 1);
+  if (ar < 0.8) return { width: 768, height: 1280 };
+  if (Math.abs(ar - 1) < 0.15) return { width: 1024, height: 1024 };
+  return { width: 1280, height: 720 };
+}
+
+async function ensureStill(input: VideoGenerationInput) {
+  if (input.stillPath) return input.stillPath;
+  const dest = path.join(input.workDir, "still.jpg");
+  const size = stillDims(input);
+  const image = await getImageProvider().generateImage({
+    prompt: input.prompt,
+    width: size.width,
+    height: size.height,
+    referencePrompt: `${input.style}. ${input.title}. ${input.subtitle}`,
+  });
+  await writeFile(dest, image.buffer);
+  return dest;
+}
+
 /**
- * Seedance-style clip: unique motion + dialogue/score in one encode,
- * then a 4K upscale of the short bed, then lossless loop to duration.
+ * Photoreal still + Ken Burns camera + simultaneous score/dialogue,
+ * then lanczos 4K and lossless loop to duration.
  */
 export class FfmpegVideoProvider implements VideoProvider {
-  name = "ffmpeg-seedance";
+  name = "ffmpeg-photoreal";
 
   async generateVideo(input: VideoGenerationInput) {
     await mkdir(input.workDir, { recursive: true });
-    const titlePath = path.join(input.workDir, "title.txt");
-    const subPath = path.join(input.workDir, "sub.txt");
-    await writeFile(titlePath, wrap(input.title), "utf8");
-    await writeFile(subPath, wrap(input.subtitle, 40), "utf8");
-
-    const workW = input.workingWidth ?? Math.min(640, input.width);
-    const workH = input.workingHeight ?? Math.min(360, input.height);
+    const still = await ensureStill(input);
+    const workW = input.workingWidth && input.workingWidth >= 640 ? Math.min(1280, Math.max(960, input.workingWidth * 2)) : stillDims(input).width;
+    const workH = Math.round((workW * input.height) / Math.max(input.width, 1));
     const bed = Math.min(5, Math.max(3, Math.min(input.durationSec, 5)));
+    const frames = Math.max(36, Math.round(12 * bed));
     const seed = [...input.prompt].reduce((a, c) => a + c.charCodeAt(0), 0);
-    const speed = (0.28 + (seed % 22) / 50).toFixed(3);
+    const zoom = (1.08 + (seed % 9) / 100).toFixed(3);
+    const panX = seed % 2 === 0 ? "iw/2-(iw/zoom/2)+t*8" : "iw/2-(iw/zoom/2)-t*6";
     const scoreFreq = input.musicMood?.toLowerCase().includes("action") ? 90 : 128 + (seed % 40);
     const workPath = path.join(input.workDir, "work.mp4");
     const fourKPath = path.join(input.workDir, "bed4k.mp4");
+    const night = /night|noir|rain|dark/i.test(`${input.prompt} ${input.title} ${input.musicMood}`);
 
     const vf = [
-      "format=gbrp",
-      `geq=r='18+48*(0.5+0.5*sin(2*PI*(X/${workW})+T*${speed}))':g='16+36*(0.5+0.5*cos(2*PI*(Y/${workH})-T*${speed}))':b='24+58*(0.5+0.5*sin(T*${speed}+${seed % 5}))'`,
+      `scale=${workW * 2}:${workH * 2}:force_original_aspect_ratio=increase`,
+      `crop=${workW * 2}:${workH * 2}`,
+      `zoompan=z='min(zoom+0.0014,${zoom})':x='${panX}':y='ih/2-(ih/zoom/2)':d=${frames}:s=${workW}x${workH}:fps=12`,
+      night ? "eq=contrast=1.12:brightness=-0.04:saturation=0.92:gamma=0.92" : "eq=contrast=1.06:saturation=1.08",
+      "vignette=PI/6",
+      "noise=alls=4:allf=t",
       "format=yuv420p",
-      "vignette=PI/5",
-      `drawtext=fontfile='${escapeFilterPath(FONT_BOLD)}':textfile='${escapeFilterPath(titlePath)}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2-20:shadowcolor=black@0.5:shadowy=3`,
-      `drawtext=fontfile='${escapeFilterPath(FONT_REGULAR)}':textfile='${escapeFilterPath(subPath)}':fontsize=14:fontcolor=white@0.88:x=(w-text_w)/2:y=(h-text_h)/2+28`,
     ].join(",");
 
     const args = [
       "-y",
-      "-f",
-      "lavfi",
+      "-loop",
+      "1",
       "-i",
-      `color=c=black:s=${workW}x${workH}:d=${bed}:r=12`,
+      still,
       "-f",
       "lavfi",
       "-i",
@@ -114,10 +114,12 @@ export class FfmpegVideoProvider implements VideoProvider {
       args.push("-f", "lavfi", "-i", `flite=text='${dialogue}':voice=slt`);
     }
     const audioGraph = dialogue
-      ? `[1:a]volume=0.04[score];[2:a]volume=0.22,atrim=0:${bed},asetpts=PTS-STARTPTS[vox];[score][vox]amix=inputs=2:duration=first:normalize=0[a]`
-      : `[1:a]volume=0.06,afade=t=in:st=0:d=0.2[a]`;
+      ? `[1:a]volume=0.035[score];[2:a]volume=0.28,atrim=0:${bed},asetpts=PTS-STARTPTS[vox];[score][vox]amix=inputs=2:duration=first:normalize=0[a]`
+      : `[1:a]volume=0.05,afade=t=in:st=0:d=0.25[a]`;
 
     args.push(
+      "-t",
+      String(bed),
       "-filter_complex",
       `[0:v]${vf}[v];${audioGraph}`,
       "-map",
@@ -133,7 +135,7 @@ export class FfmpegVideoProvider implements VideoProvider {
       "-c:a",
       "aac",
       "-b:a",
-      "96k",
+      "128k",
       "-shortest",
       "-movflags",
       "+faststart",
@@ -145,26 +147,22 @@ export class FfmpegVideoProvider implements VideoProvider {
     } catch {
       await run("ffmpeg", [
         "-y",
-        "-f",
-        "lavfi",
+        "-loop",
+        "1",
         "-i",
-        `color=c=black:s=${workW}x${workH}:d=${bed}:r=12`,
+        still,
         "-f",
         "lavfi",
         "-i",
         `sine=frequency=${scoreFreq}:sample_rate=44100:duration=${bed}`,
-        "-filter_complex",
-        `[0:v]${vf}[v];[1:a]volume=0.06[a]`,
-        "-map",
-        "[v]",
-        "-map",
-        "[a]",
+        "-t",
+        String(bed),
+        "-vf",
+        `scale=${workW}:${workH}:force_original_aspect_ratio=increase,crop=${workW}:${workH},zoompan=z='min(zoom+0.001,1.08)':d=${frames}:s=${workW}x${workH}:fps=12,format=yuv420p`,
         "-c:v",
         "libx264",
         "-preset",
         "ultrafast",
-        "-pix_fmt",
-        "yuv420p",
         "-c:a",
         "aac",
         "-shortest",
@@ -183,7 +181,7 @@ export class FfmpegVideoProvider implements VideoProvider {
       "-preset",
       "ultrafast",
       "-crf",
-      "28",
+      "26",
       "-c:a",
       "aac",
       "-b:a",
@@ -216,6 +214,34 @@ export class FfmpegVideoProvider implements VideoProvider {
     const duration = await probeDuration(input.outputPath);
     return { path: input.outputPath, duration };
   }
+}
+
+export async function mixVoiceOntoVideo(videoPath: string, voicePath: string, outputPath: string) {
+  await mkdir(path.dirname(outputPath), { recursive: true });
+  await run("ffmpeg", [
+    "-y",
+    "-i",
+    videoPath,
+    "-i",
+    voicePath,
+    "-filter_complex",
+    "[0:a]volume=0.4[a0];[1:a]volume=1.0,afade=t=in:d=0.08[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[a]",
+    "-map",
+    "0:v:0",
+    "-map",
+    "[a]",
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "160k",
+    "-shortest",
+    "-movflags",
+    "+faststart",
+    outputPath,
+  ]);
+  return outputPath;
 }
 
 export async function extendClip(sourcePath: string, durationSec: number, outputPath: string, workDir: string) {

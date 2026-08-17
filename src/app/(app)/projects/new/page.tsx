@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { GenerateProgress } from "@/components/studio/GenerateProgress";
+import { PIPELINE_STAGES, type PipelineStage } from "@/lib/pipeline/stages";
 
 const genres = ["Action", "Thriller", "Drama", "Romance", "Horror", "Mystery", "Epic", "Comedy"];
 const styles = ["Cinematic Realism", "Neon Noir", "Epic Period", "Documentary Grit", "Dreamlike"];
@@ -14,10 +16,35 @@ const durations = [
   { label: "60 min", seconds: 3600 },
 ];
 
+async function readPipelineEvents(res: Response, onEvent: (event: Record<string, unknown>) => void) {
+  if (!res.body) {
+    const data = await res.json().catch(() => ({}));
+    onEvent(data);
+    return;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() ?? "";
+    for (const chunk of chunks) {
+      const line = chunk.split("\n").find((item) => item.startsWith("data: "));
+      if (!line) continue;
+      onEvent(JSON.parse(line.slice(6)));
+    }
+  }
+}
+
 export default function NewMoviePage() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [stage, setStage] = useState<PipelineStage>(PIPELINE_STAGES[0]);
+  const [progress, setProgress] = useState(0);
   const [form, setForm] = useState({
     title: "Shadow Blood",
     storyPrompt:
@@ -37,6 +64,8 @@ export default function NewMoviePage() {
   async function build() {
     setPending(true);
     setError("");
+    setStage(PIPELINE_STAGES[0]);
+    setProgress(4);
     try {
       const created = await fetch("/api/projects", {
         method: "POST",
@@ -46,18 +75,29 @@ export default function NewMoviePage() {
       const project = await created.json();
       if (!created.ok) throw new Error(project.error);
       const pipeline = await fetch(`/api/projects/${project.id}/pipeline`, { method: "POST" });
-      const result = await pipeline.json();
-      if (!pipeline.ok) throw new Error(result.error || "Generation failed");
-      router.push(`/studio/${project.id}/story`);
+      if (!pipeline.ok) {
+        const fail = await pipeline.json().catch(() => ({ error: "Generation failed" }));
+        throw new Error(fail.error || "Generation failed");
+      }
+      let lastError = "";
+      await readPipelineEvents(pipeline, (event) => {
+        if (typeof event.progress === "number") setProgress(event.progress);
+        if (typeof event.stage === "string" && PIPELINE_STAGES.includes(event.stage as PipelineStage)) {
+          setStage(event.stage as PipelineStage);
+        }
+        if (typeof event.error === "string") lastError = event.error;
+      });
+      if (lastError) throw new Error(lastError);
+      router.push(`/studio/${project.id}/timeline`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not build movie");
-    } finally {
       setPending(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      {pending && <GenerateProgress stage={stage} progress={progress} />}
       <p className="text-xs uppercase tracking-[0.3em] text-gold">Create movie · Step 1</p>
       <h1 className="display text-5xl">Movie idea</h1>
       <div className="glass space-y-4 rounded-3xl p-6">
@@ -119,7 +159,7 @@ export default function NewMoviePage() {
             </button>
           ))}
         </div>
-        <p className="text-sm text-mist">Unlimited generation. Multi-shot picture and sound are encoded together, then delivered as 4K up to 60 minutes.</p>
+        <p className="text-sm text-mist">Unlimited photoreal generation. Multi-shot picture and sound, then voices, edit, and 4K render.</p>
         {error && <p className="text-sm text-red-300">{error}</p>}
         <Button onClick={build} disabled={pending}>
           {pending ? "Building your movie…" : "Build My Movie"}

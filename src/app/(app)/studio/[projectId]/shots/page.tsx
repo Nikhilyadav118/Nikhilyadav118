@@ -12,12 +12,15 @@ export default async function ShotsPage({ params }: { params: Promise<{ projectI
       {project.scenes.flatMap((scene) =>
         scene.shots.map((shot) => (
           <article key={shot.id} className="glass grid gap-4 rounded-2xl p-4 md:grid-cols-[220px_1fr]">
+            <div>
             {shot.keyframeUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={shot.keyframeUrl} alt={shot.title} className="h-40 w-full rounded-xl object-cover" />
             ) : (
               <div className="h-40 rounded-xl bg-black/40" />
             )}
+            {shot.videoUrl && <video src={shot.videoUrl} className="mt-2 w-full rounded-xl" controls muted playsInline />}
+            </div>
             <div>
               <p className="text-xs text-gold">
                 Scene {scene.number} · Shot {String(shot.number).padStart(2, "0")}

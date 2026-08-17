@@ -33,7 +33,7 @@ export async function enqueueJob(input: {
   return job;
 }
 
-export async function processJob(jobId: string) {
+export async function processJob(jobId: string, live?: (progress: number, stage?: string) => void) {
   const job = await prisma.generationJob.findUnique({ where: { id: jobId } });
   if (!job || job.status === JobStatus.CANCELLED) return;
   await prisma.generationJob.update({
@@ -43,9 +43,10 @@ export async function processJob(jobId: string) {
   try {
     await chargeCredits(job.userId, job.cost, `${job.type}`, job.id);
     if (job.type === JobType.PIPELINE) {
-      await runPipeline(job.projectId, job.userId, (progress) =>
-        prisma.generationJob.update({ where: { id: job.id }, data: { progress } }),
-      );
+      await runPipeline(job.projectId, job.userId, async (progress, stage) => {
+        await prisma.generationJob.update({ where: { id: job.id }, data: { progress, stage: stage ?? undefined } });
+        live?.(progress, stage);
+      });
     } else if (job.type === JobType.TIMELINE_ASSEMBLY) {
       await assembleTimeline(job.projectId);
     } else if (job.type === JobType.RENDER) {
@@ -53,8 +54,8 @@ export async function processJob(jobId: string) {
     } else if (job.shotId && (job.type === JobType.IMAGE_GENERATION || job.type === JobType.VIDEO_GENERATION)) {
       await generateShotMedia(job.shotId, job.type);
     } else if (job.type === JobType.STORY_GENERATION) {
-      await runPipeline(job.projectId, job.userId, async (progress) => {
-        await prisma.generationJob.update({ where: { id: job.id }, data: { progress } });
+      await runPipeline(job.projectId, job.userId, async (progress, stage) => {
+        await prisma.generationJob.update({ where: { id: job.id }, data: { progress, stage: stage ?? undefined } });
       });
     }
     await prisma.generationJob.update({
@@ -73,7 +74,7 @@ export async function processJob(jobId: string) {
 
 export async function processQueue(limit = 3) {
   const jobs = await prisma.generationJob.findMany({
-    where: { status: JobStatus.QUEUED },
+    where: { status: JobStatus.QUEUED, type: { not: JobType.PIPELINE } },
     orderBy: { createdAt: "asc" },
     take: limit,
   });

@@ -52,6 +52,4 @@ export class MockImageProvider implements ImageProvider {
   }
 }
 
-export function getImageProvider(): ImageProvider {
-  return new MockImageProvider();
-}
+

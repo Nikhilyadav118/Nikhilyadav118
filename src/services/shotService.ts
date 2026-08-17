@@ -1,7 +1,7 @@
 import { AssetType, JobType } from "@prisma/client";
 import path from "node:path";
 import { prisma } from "@/lib/database/prisma";
-import { getImageProvider } from "@/lib/ai/image/mock";
+import { getImageProvider } from "@/lib/ai/image";
 import { getVideoProvider } from "@/lib/ai/video/ffmpeg";
 import { getStorage, storageRoot } from "@/lib/storage";
 import { sizesFor, type OutputResolution } from "@/lib/media/resolution";
@@ -12,13 +12,14 @@ export async function generateShotMedia(shotId: string, type: JobType) {
   const { working, output } = sizesFor(shot.project.aspectRatio, (shot.project.outputResolution as OutputResolution) || "4K");
   if (type === JobType.IMAGE_GENERATION) {
     const image = getImageProvider();
-    const img = await image.generateImage({ prompt: shot.prompt, width: working.width, height: working.height });
+    const img = await image.generateImage({ prompt: shot.prompt, width: Math.max(working.width, 1280), height: Math.max(working.height, 720) });
+    const jpeg = img.buffer[0] === 0xff && img.buffer[1] === 0xd8;
     const stored = await storage.put({
       projectId: shot.projectId,
       category: "keyframes",
-      filename: `${shot.id}.svg`,
+      filename: `${shot.id}.${jpeg ? "jpg" : "bin"}`,
       body: img.buffer,
-      contentType: "image/svg+xml",
+      contentType: jpeg ? "image/jpeg" : "application/octet-stream",
     });
     await prisma.shot.update({ where: { id: shotId }, data: { keyframeUrl: stored.url } });
     await prisma.asset.create({

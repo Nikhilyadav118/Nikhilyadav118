@@ -10,7 +10,7 @@ import { probeDuration } from "../src/lib/ai/video/ffmpeg";
 import path from "node:path";
 import { storageRoot } from "../src/lib/storage";
 
-test("pipeline builds a preview movie with scenes, shots, timeline and render", { timeout: 300000 }, async () => {
+test("pipeline builds a preview movie with scenes, shots, timeline and render", { timeout: 600000 }, async () => {
   const email = `test-${Date.now()}@myme.studio`;
   const user = await prisma.user.create({
     data: {
@@ -39,6 +39,7 @@ test("pipeline builds a preview movie with scenes, shots, timeline and render", 
   assert.equal(loaded.characters.length, 4);
   assert.equal(loaded.scenes.length, 4);
   assert.ok(loaded.scenes[0].shots.length >= 3);
+  assert.match(loaded.scenes[0].shots[0].keyframeUrl ?? "", /\.jpg/i);
   assert.ok((loaded.timeline?.tracks.length ?? 0) >= 6);
   await renderMovie(project.id);
   const movie = await prisma.movie.findUniqueOrThrow({ where: { projectId: project.id } });

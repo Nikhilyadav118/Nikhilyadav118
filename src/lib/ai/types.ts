@@ -119,6 +119,7 @@ export type VideoGenerationInput = {
   musicMood?: string;
   outputPath: string;
   workDir: string;
+  stillPath?: string;
 };
 
 export interface VideoProvider {

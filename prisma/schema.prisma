@@ -419,6 +419,7 @@ model GenerationJob {
   type       JobType
   status     JobStatus @default(QUEUED)
   progress   Int       @default(0)
+  stage      String?
   error      String?
   payload    Json?
   result     Json?
