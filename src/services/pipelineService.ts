@@ -197,19 +197,24 @@ export async function runPipeline(
 
   for (const [index, scene] of sceneRows.entries()) {
     const shotPaths: string[] = [];
+    const sceneStill = await image.generateImage({
+      prompt: `${project.visualStyle}. ${scene.heading}. ${scene.action}. ${scene.lighting}. ${scene.timeOfDay}. photoreal cinematic still, natural faces, real location photography.`,
+      width: Math.max(working.width, 1280),
+      height: Math.max(working.height, 720),
+      referencePrompt: dbChars[0] ? `${dbChars[0].name}, ${dbChars[0].face}, wearing ${dbChars[0].costume}` : undefined,
+    });
+    const sceneDir = path.join(storageRoot(), projectId, "tmp", scene.id);
+    await mkdir(sceneDir, { recursive: true });
+    const stillPath = path.join(sceneDir, "still.jpg");
+    await writeFile(stillPath, sceneStill.buffer);
+
     for (const shot of scene.shots) {
-      const img = await image.generateImage({
-        prompt: `${project.visualStyle}. ${scene.heading}. ${shot.prompt}. ${shot.action}. ${shot.environment}. photoreal cinematic still.`,
-        width: Math.max(working.width, 1280),
-        height: Math.max(working.height, 720),
-        referencePrompt: dbChars[0] ? `${dbChars[0].name}, ${dbChars[0].face}, wearing ${dbChars[0].costume}` : undefined,
-      });
       const stored = await storage.put({
         projectId,
         category: "keyframes",
-        filename: `s${scene.number}-sh${shot.number}.${isJpeg(img.buffer) ? "jpg" : "bin"}`,
-        body: img.buffer,
-        contentType: isJpeg(img.buffer) ? "image/jpeg" : "application/octet-stream",
+        filename: `s${scene.number}-sh${shot.number}.${isJpeg(sceneStill.buffer) ? "jpg" : "bin"}`,
+        body: sceneStill.buffer,
+        contentType: isJpeg(sceneStill.buffer) ? "image/jpeg" : "application/octet-stream",
       });
       await prisma.shot.update({
         where: { id: shot.id },
@@ -223,22 +228,19 @@ export async function runPipeline(
           url: stored.url,
           prompt: shot.prompt,
           provider: image.name,
-          model: img.model,
+          model: sceneStill.model,
         },
       });
 
       const shotDir = path.join(storageRoot(), projectId, "tmp", shot.id);
-      await mkdir(shotDir, { recursive: true });
-      const stillPath = path.join(shotDir, "still.jpg");
-      await writeFile(stillPath, img.buffer);
       const shotPath = path.join(storageRoot(), projectId, "video", `scene-${scene.number}-shot-${shot.number}.mp4`);
       await video.generateVideo({
-        prompt: shot.prompt,
+        prompt: `${shot.prompt} ${shot.camera} ${shot.movement} ${shot.number}`,
         durationSec: 5,
         width: output.width,
         height: output.height,
-        workingWidth: 960,
-        workingHeight: 540,
+        workingWidth: 640,
+        workingHeight: 360,
         style: project.visualStyle,
         title: `${scene.heading}`,
         subtitle: `${shot.title} · ${shot.camera} ${shot.lens}`,

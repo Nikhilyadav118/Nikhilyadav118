@@ -76,7 +76,7 @@ export class FfmpegVideoProvider implements VideoProvider {
   async generateVideo(input: VideoGenerationInput) {
     await mkdir(input.workDir, { recursive: true });
     const still = await ensureStill(input);
-    const workW = input.workingWidth && input.workingWidth >= 640 ? Math.min(1280, Math.max(960, input.workingWidth * 2)) : stillDims(input).width;
+    const workW = Math.min(960, input.workingWidth && input.workingWidth >= 320 ? input.workingWidth : stillDims(input).width);
     const workH = Math.round((workW * input.height) / Math.max(input.width, 1));
     const bed = Math.min(5, Math.max(3, Math.min(input.durationSec, 5)));
     const frames = Math.max(36, Math.round(12 * bed));
