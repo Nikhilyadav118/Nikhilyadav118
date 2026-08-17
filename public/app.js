@@ -9,14 +9,26 @@ const empty = document.getElementById('empty');
 const overlay = document.getElementById('overlay');
 const overlayText = document.getElementById('overlay-text');
 const jobMeta = document.getElementById('job-meta');
+const downloadEl = document.getElementById('download');
 const libraryEl = document.getElementById('library');
 
 const state = {
   style: 'cinematic',
   aspect: '16:9',
-  duration: 5,
+  duration: 1200,
   poll: null,
 };
+
+function formatDuration(seconds) {
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${seconds % 60}s`;
+}
+
+function generateLabel() {
+  return `Generate ${formatDuration(state.duration)} video`;
+}
 
 function showError(message) {
   errorEl.hidden = !message;
@@ -28,6 +40,7 @@ function setGenerating(isGenerating) {
   overlay.hidden = !isGenerating;
   if (isGenerating) {
     empty.hidden = true;
+    downloadEl.hidden = true;
   }
 }
 
@@ -39,6 +52,9 @@ function bindSegmented(root, attr, key) {
     button.classList.add('active');
     const raw = button.getAttribute(attr);
     state[key] = key === 'duration' ? Number(raw) : raw;
+    if (key === 'duration') {
+      generateBtn.textContent = generateLabel();
+    }
   });
 }
 
@@ -79,11 +95,12 @@ function renderLibrary(videos) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'card';
+    const label = video.durationLabel || formatDuration(video.duration);
     const media =
       video.status === 'ready'
-        ? `<video src="${video.url}#t=0.1" muted></video>`
+        ? `<video src="${video.url}#t=0.1" muted preload="metadata"></video>`
         : `<div class="empty" style="height:128px"> ${video.status} </div>`;
-    card.innerHTML = `${media}<div class="body"><p>${escapeHtml(video.prompt)}</p><p class="tag">${video.style} · ${video.aspect} · ${video.duration}s · ${video.status}</p></div>`;
+    card.innerHTML = `${media}<div class="body"><p>${escapeHtml(video.prompt)}</p><p class="tag">${video.style} · ${video.aspect} · ${label} · ${video.status}</p></div>`;
     card.addEventListener('click', () => {
       if (video.status === 'ready') showVideo(video);
     });
@@ -102,11 +119,23 @@ function escapeHtml(value) {
 function showVideo(job) {
   empty.hidden = true;
   player.hidden = false;
+  player.preload = 'metadata';
   player.src = `${job.url}?t=${Date.now()}`;
   player.play().catch(() => {});
   jobMeta.hidden = false;
-  jobMeta.textContent = `${job.prompt} — ${job.style} · ${job.aspect} · ${job.duration}s`;
+  const label = job.durationLabel || formatDuration(job.duration);
+  jobMeta.textContent = `${job.prompt} — ${job.style} · ${job.aspect} · ${label}`;
+  downloadEl.hidden = false;
+  downloadEl.href = job.url;
+  downloadEl.setAttribute('download', job.downloadName || 'lumen.mp4');
   statusLine.textContent = 'Ready to generate';
+}
+
+function stageMessage(job) {
+  if (job.status === 'queued') return 'Waiting in queue…';
+  if (job.stage === 'assembling') return `Assembling ${job.durationLabel || formatDuration(job.duration)} film…`;
+  if (job.duration >= 60) return `Rendering motion bed for the ${job.durationLabel || formatDuration(job.duration)} film…`;
+  return 'Rendering frames…';
 }
 
 async function refreshLibrary() {
@@ -119,7 +148,8 @@ async function refreshLibrary() {
 async function pollJob(id) {
   const response = await fetch(`/api/videos/${id}`);
   const job = await response.json();
-  overlayText.textContent = job.status === 'queued' ? 'Waiting in queue…' : 'Rendering frames…';
+  overlayText.textContent = stageMessage(job);
+  statusLine.textContent = overlayText.textContent;
 
   if (job.status === 'ready') {
     setGenerating(false);
@@ -137,7 +167,7 @@ async function pollJob(id) {
     return;
   }
 
-  window.setTimeout(() => pollJob(id), 700);
+  window.setTimeout(() => pollJob(id), 900);
 }
 
 generateBtn.addEventListener('click', async () => {
@@ -176,4 +206,5 @@ generateBtn.addEventListener('click', async () => {
   }
 });
 
+generateBtn.textContent = generateLabel();
 loadStyles().then(refreshLibrary).catch((error) => showError(error.message));

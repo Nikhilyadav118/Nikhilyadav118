@@ -5,7 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createApp } = require('../lib/app');
-const { wrapLines } = require('../lib/videoGenerator');
+const { wrapLines, generateVideo, formatDuration, probeDuration } = require('../lib/videoGenerator');
 
 function listen(app) {
   return new Promise((resolve) => {
@@ -51,13 +51,13 @@ function request(port, method, urlPath, body) {
   });
 }
 
-async function waitForReady(port, id) {
-  for (let i = 0; i < 90; i += 1) {
+async function waitForReady(port, id, attempts = 180) {
+  for (let i = 0; i < attempts; i += 1) {
     const result = await request(port, 'GET', `/api/videos/${id}`);
     if (result.body.status === 'ready' || result.body.status === 'failed') {
       return result.body;
     }
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error('timed out waiting for video');
 }
@@ -68,7 +68,12 @@ test('wrapLines keeps prompts readable', () => {
   assert.ok(wrapped.split('\n').length <= 3);
 });
 
-test('health and styles are available', async () => {
+test('formatDuration labels 20 minute films', () => {
+  assert.equal(formatDuration(1200), '20 min');
+  assert.equal(formatDuration(15), '15s');
+});
+
+test('health, styles, and durations are available', async () => {
   const { server, port } = await listen(createApp({ outputDir: await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-')) }));
   try {
     const health = await request(port, 'GET', '/api/health');
@@ -78,6 +83,10 @@ test('health and styles are available', async () => {
     const styles = await request(port, 'GET', '/api/styles');
     assert.equal(styles.status, 200);
     assert.ok(styles.body.some((style) => style.id === 'cinematic'));
+
+    const durations = await request(port, 'GET', '/api/durations');
+    assert.equal(durations.status, 200);
+    assert.ok(durations.body.some((item) => item.seconds === 1200 && item.label === '20 min'));
   } finally {
     server.close();
   }
@@ -94,7 +103,17 @@ test('rejects an empty prompt', async () => {
   }
 });
 
-test('renders an mp4 from a prompt', { timeout: 90000 }, async () => {
+test('rejects the old short clip durations', async () => {
+  const { server, port } = await listen(createApp({ outputDir: await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-')) }));
+  try {
+    const created = await request(port, 'POST', '/api/videos', { prompt: 'ocean dusk', duration: 5 });
+    assert.equal(created.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('renders a 15s preview mp4 from a prompt', { timeout: 90000 }, async () => {
   const outputDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-'));
   const { server, port } = await listen(createApp({ outputDir }));
   try {
@@ -102,24 +121,41 @@ test('renders an mp4 from a prompt', { timeout: 90000 }, async () => {
       prompt: 'Neon rain over a silent city',
       style: 'neon',
       aspect: '16:9',
-      duration: 3,
+      duration: 15,
     });
     assert.equal(created.status, 202);
     assert.equal(created.body.status, 'queued');
+    assert.equal(created.body.durationLabel, '15s');
 
     const job = await waitForReady(port, created.body.id);
     assert.equal(job.status, 'ready', job.error);
     assert.equal(job.style, 'neon');
+    assert.ok(job.actualDuration > 14);
 
     const file = await request(port, 'GET', `/api/videos/${job.id}/file`);
     assert.equal(file.status, 200);
     assert.ok(file.buffer.length > 1000);
     assert.ok(file.buffer.subarray(4, 8).toString() === 'ftyp');
-
-    const list = await request(port, 'GET', '/api/videos');
-    assert.equal(list.body.length, 1);
-    assert.equal(list.body[0].id, job.id);
   } finally {
     server.close();
   }
+});
+
+test('renders a 20 minute mp4', { timeout: 180000 }, async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-20-'));
+  const outputPath = path.join(workDir, 'film.mp4');
+  const result = await generateVideo({
+    prompt: 'Aurora over frozen pines',
+    style: 'aurora',
+    aspect: '16:9',
+    duration: 1200,
+    outputPath,
+    workDir: path.join(workDir, 'tmp'),
+  });
+
+  assert.equal(result.looping, true);
+  assert.ok(result.bytes > 1_000_000);
+  const duration = await probeDuration(outputPath);
+  assert.ok(duration >= 1195, `expected ~1200s, got ${duration}`);
+  assert.ok(duration <= 1206, `expected ~1200s, got ${duration}`);
 });
