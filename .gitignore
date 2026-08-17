@@ -1,4 +1,12 @@
-data/
 node_modules/
+.next/
+data/
+uploads/
 *.log
 .DS_Store
+.env
+.env.local
+.env.*.local
+coverage/
+dist/
+tsconfig.tsbuildinfo

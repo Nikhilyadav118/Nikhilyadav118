@@ -1,0 +1,455 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum ProjectStatus {
+  DRAFT
+  STORY_READY
+  PRODUCTION
+  RENDERING
+  COMPLETED
+  FAILED
+}
+
+enum JobType {
+  STORY_GENERATION
+  SCREENPLAY_GENERATION
+  CHARACTER_GENERATION
+  LOCATION_GENERATION
+  SCENE_GENERATION
+  SHOT_GENERATION
+  IMAGE_GENERATION
+  VIDEO_GENERATION
+  VOICE_GENERATION
+  LIP_SYNC
+  MUSIC_GENERATION
+  SFX_GENERATION
+  TIMELINE_ASSEMBLY
+  RENDER
+  UPSCALING
+  PIPELINE
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AssetType {
+  IMAGE
+  VIDEO
+  AUDIO
+  MUSIC
+  SFX
+  POSTER
+  THUMBNAIL
+  KEYFRAME
+  CHARACTER_SHEET
+  LOCATION_REF
+  SUBTITLE
+  SCREENPLAY_PDF
+  PROJECT_FILE
+}
+
+enum CharacterRole {
+  HERO
+  HEROINE
+  VILLAIN
+  SUPPORTING
+}
+
+enum ApprovalStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LanguageCode {
+  EN
+  TE
+  HI
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(USER)
+  credits       Int       @default(12500)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts           Account[]
+  sessions           Session[]
+  projects           Project[]
+  creditTransactions CreditTransaction[]
+  jobs               GenerationJob[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model CreditTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Int
+  reason      String
+  jobId       String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  userId      String
+  title       String
+  logline     String?
+  genre       String
+  language    LanguageCode  @default(EN)
+  durationSec Int
+  visualStyle String
+  aspectRatio String        @default("16:9")
+  storyPrompt String        @db.Text
+  status      ProjectStatus @default(DRAFT)
+  progress    Int           @default(0)
+  posterUrl   String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie              Movie?
+  story              Story?
+  characters         Character[]
+  locations          Location[]
+  acts               Act[]
+  sequences          Sequence[]
+  scenes             Scene[]
+  shots              Shot[]
+  assets             Asset[]
+  jobs               GenerationJob[]
+  renderJobs         RenderJob[]
+  timeline           Timeline?
+  continuityEvents   ContinuityEvent[]
+  voiceProfiles      VoiceProfile[]
+}
+
+model Movie {
+  id          String   @id @default(cuid())
+  projectId   String   @unique
+  title       String
+  synopsis    String?  @db.Text
+  runtimeSec  Int
+  finalUrl    String?
+  trailerUrl  String?
+  teaserUrl   String?
+  subtitleUrl String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Story {
+  id        String   @id @default(cuid())
+  projectId String   @unique
+  logline   String
+  synopsis  String   @db.Text
+  theme     String
+  tone      String
+  world     String   @db.Text
+  conflict  String   @db.Text
+  stakes    String   @db.Text
+  ending    String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Act {
+  id          String     @id @default(cuid())
+  projectId   String
+  number      Int
+  title       String
+  summary     String     @db.Text
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sequences   Sequence[]
+  scenes      Scene[]
+
+  @@unique([projectId, number])
+}
+
+model Sequence {
+  id        String  @id @default(cuid())
+  projectId String
+  actId     String
+  number    Int
+  title     String
+  summary   String  @db.Text
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  act       Act     @relation(fields: [actId], references: [id], onDelete: Cascade)
+  scenes    Scene[]
+}
+
+model Character {
+  id           String        @id @default(cuid())
+  projectId    String
+  name         String
+  role         CharacterRole
+  age          String
+  gender       String
+  personality  String        @db.Text
+  backstory    String        @db.Text
+  appearance   String        @db.Text
+  hair         String
+  face         String
+  body         String
+  costume      String        @db.Text
+  voice        String
+  accent       String
+  arc          String        @db.Text
+  approved     Boolean       @default(false)
+  identityKey  String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions     CharacterVersion[]
+  voiceProfile VoiceProfile?
+}
+
+model CharacterVersion {
+  id           String         @id @default(cuid())
+  characterId  String
+  version      Int
+  status       ApprovalStatus @default(DRAFT)
+  appearance   String         @db.Text
+  costume      String         @db.Text
+  promptLock   String         @db.Text
+  createdAt    DateTime       @default(now())
+  character    Character      @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, version])
+}
+
+model Location {
+  id           String   @id @default(cuid())
+  projectId    String
+  name         String
+  description  String   @db.Text
+  lighting     String
+  timePeriod   String
+  architecture String
+  weather      String
+  colorMood    String
+  interior     Boolean  @default(true)
+  approved     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scenes       Scene[]
+}
+
+model Scene {
+  id              String   @id @default(cuid())
+  projectId       String
+  actId           String
+  sequenceId      String?
+  locationId      String?
+  number          Int
+  heading         String
+  locationName    String
+  timeOfDay       String
+  interior        Boolean
+  characters      String[]
+  action          String   @db.Text
+  dialogue        String   @db.Text
+  emotion         String
+  camera          String
+  lighting        String
+  sound           String
+  musicMood       String
+  transition      String
+  durationSec     Int
+  status          String   @default("draft")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  act             Act      @relation(fields: [actId], references: [id], onDelete: Cascade)
+  sequence        Sequence? @relation(fields: [sequenceId], references: [id])
+  location        Location? @relation(fields: [locationId], references: [id])
+  shots           Shot[]
+}
+
+model Shot {
+  id            String         @id @default(cuid())
+  projectId     String
+  sceneId       String
+  number        Int
+  title         String
+  camera        String
+  lens          String
+  framing       String
+  movement      String
+  lighting      String
+  subject       String
+  action        String         @db.Text
+  environment   String
+  durationSec   Int
+  prompt        String         @db.Text
+  status        ApprovalStatus @default(DRAFT)
+  keyframeUrl   String?
+  videoUrl      String?
+  createdAt     DateTime       @default(now())
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scene         Scene          @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+}
+
+model Asset {
+  id         String    @id @default(cuid())
+  projectId  String
+  type       AssetType
+  title      String
+  url        String
+  prompt     String?   @db.Text
+  provider   String
+  model      String
+  metadata   Json?
+  status     String    @default("ready")
+  createdAt  DateTime  @default(now())
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model VoiceProfile {
+  id          String     @id @default(cuid())
+  projectId   String
+  characterId String     @unique
+  voice       String
+  gender      String
+  age         String
+  emotion     String
+  accent      String
+  speed       Float      @default(1)
+  pitch       Float      @default(1)
+  intensity   Float      @default(1)
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  character   Character  @relation(fields: [characterId], references: [id], onDelete: Cascade)
+}
+
+model Timeline {
+  id        String          @id @default(cuid())
+  projectId String          @unique
+  duration  Int
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tracks    TimelineTrack[]
+}
+
+model TimelineTrack {
+  id         String         @id @default(cuid())
+  timelineId String
+  name       String
+  kind       String
+  sortOrder  Int
+  timeline   Timeline       @relation(fields: [timelineId], references: [id], onDelete: Cascade)
+  clips      TimelineClip[]
+}
+
+model TimelineClip {
+  id         String        @id @default(cuid())
+  trackId    String
+  assetId    String?
+  label      String
+  startSec   Float
+  endSec     Float
+  volume     Float         @default(1)
+  fadeIn     Float         @default(0)
+  fadeOut    Float         @default(0)
+  track      TimelineTrack @relation(fields: [trackId], references: [id], onDelete: Cascade)
+}
+
+model GenerationJob {
+  id         String    @id @default(cuid())
+  userId     String
+  projectId  String
+  type       JobType
+  status     JobStatus @default(QUEUED)
+  progress   Int       @default(0)
+  error      String?
+  payload    Json?
+  result     Json?
+  attempts   Int       @default(0)
+  cost       Int       @default(0)
+  sceneId    String?
+  shotId     String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model RenderJob {
+  id         String    @id @default(cuid())
+  projectId  String
+  status     JobStatus @default(QUEUED)
+  progress   Int       @default(0)
+  outputUrl  String?
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ContinuityEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  sceneId   String?
+  kind      String
+  summary   String
+  payload   Json?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}

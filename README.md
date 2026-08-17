@@ -1,30 +1,30 @@
-# Lumen
+# MYME
 
-A local **video generation studio**. Describe a scene, pick a style, and Lumen renders an original MP4 — including full **20-minute** films — with motion, typography, and a generated score.
+**MYME = Make Your Movie Engine**
 
-## Features
+An AI filmmaking studio: idea → story → screenplay → characters → scenes → shots → keyframes → video → voice → music → timeline → render.
 
-- Prompt-to-video films: 15s preview, 5 min, 10 min, or **20 min**
-- Styles: cinematic, neon, nature, sunset, ocean, aurora, noir
-- Aspect ratios: 16:9, 9:16, 1:1
-- In-app player, download, and generation library
-- Runs entirely on this machine with FFmpeg (no cloud video API)
+## Stack
 
-Long films render a seamless motion bed, then loop it to the requested length so a 20-minute clip finishes in tens of seconds rather than hours.
+- Next.js (App Router) + TypeScript + Tailwind
+- PostgreSQL + Prisma
+- Auth.js (email credentials + optional Google)
+- Provider interfaces for text, image, video, voice, music, lip-sync, storage, and render
+- Local FFmpeg pipeline so the studio runs without vendor keys
 
-## Development
+## Setup
 
 ```bash
+cp .env.example .env
 ./scripts/install.sh
 npm test
-npm start
+./scripts/start.sh
 ```
 
 Open http://localhost:3000
 
-## Cloud Agent
+Demo director: `demo@myme.studio` / `myme-demo-2026`
 
-- **Install:** `./scripts/install.sh`
-- **Start:** `./scripts/start.sh`
+## Architecture
 
-Requires `ffmpeg` and `ffprobe` on `PATH`.
+AI vendors are selected with environment variables (`AI_TEXT_PROVIDER`, `AI_VIDEO_PROVIDER`, …). Mock/FFmpeg implementations ship by default and can be replaced without redesigning the app.
