@@ -1,8 +1,8 @@
 {
-  "name": "nikhilyadav118",
+  "name": "lumen-video-studio",
   "version": "1.0.0",
   "private": true,
-  "description": "Minimal notes app for Cloud Agent development",
+  "description": "Local prompt-to-video generation studio",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
