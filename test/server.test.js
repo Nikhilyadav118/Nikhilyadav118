@@ -158,4 +158,15 @@ test('renders a 20 minute mp4', { timeout: 180000 }, async () => {
   const duration = await probeDuration(outputPath);
   assert.ok(duration >= 1195, `expected ~1200s, got ${duration}`);
   assert.ok(duration <= 1206, `expected ~1200s, got ${duration}`);
+
+  const seekFrame = path.join(workDir, 'seek.png');
+  const { spawnSync } = require('node:child_process');
+  const seek = spawnSync(
+    'ffmpeg',
+    ['-y', '-ss', '600', '-i', outputPath, '-frames:v', '1', seekFrame],
+    { encoding: 'utf8' }
+  );
+  assert.equal(seek.status, 0, seek.stderr);
+  const frameStats = await fs.stat(seekFrame);
+  assert.ok(frameStats.size > 1000);
 });
