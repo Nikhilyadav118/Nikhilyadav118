@@ -234,6 +234,10 @@ video {
   gap: 0.8rem;
 }
 
+.render-overlay[hidden] {
+  display: none;
+}
+
 .spinner {
   width: 36px;
   height: 36px;
