@@ -1,14 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { api } from "@/components/providers";
 import { AuthBrandPanel } from "@/components/auth-brand";
 
 type AccountType = "owner" | "student";
 
 export default function SignupForm() {
-  const router = useRouter();
   const [role, setRole] = useState<AccountType>("owner");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -64,8 +62,8 @@ export default function SignupForm() {
       if (data.hostelCode) {
         sessionStorage.setItem("rentify_hostel_code", data.hostelCode);
       }
-      router.push(data.redirect || (role === "owner" ? "/app" : "/resident"));
-      router.refresh();
+      const dest = data.redirect || (role === "owner" ? "/app" : "/resident");
+      window.location.assign(dest);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create your account");
     } finally {

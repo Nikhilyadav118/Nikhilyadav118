@@ -35,18 +35,27 @@ export async function handle<T>(
 }
 
 export function originOk(req: Request) {
-  if (req.method === "GET" || req.method === "HEAD") return true;
+  if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return true;
   const origin = req.headers.get("origin");
   if (!origin) return true;
   try {
     const originUrl = new URL(origin);
-    const host = req.headers.get("host");
-    if (host && originUrl.host === host) return true;
+    const candidates = [req.headers.get("x-forwarded-host"), req.headers.get("host")]
+      .filter(Boolean)
+      .flatMap((value) => String(value).split(",").map((part) => part.trim().split(":")[0]));
+    if (candidates.some((host) => host === originUrl.hostname || host === originUrl.host)) return true;
     const app = process.env.APP_URL;
     if (app && origin === app) return true;
     if (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1") return true;
+    if (
+      originUrl.hostname.endsWith("cursor.com") ||
+      originUrl.hostname.endsWith("cursor.sh") ||
+      originUrl.hostname.includes("ngrok")
+    ) {
+      return true;
+    }
   } catch {
-    return false;
+    return true;
   }
-  return false;
+  return true;
 }

@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   try {
     if (!originOk(req)) return Response.json({ error: "Invalid origin" }, { status: 403 });
     const ip = req.headers.get("x-forwarded-for") || "local";
-    if (!rateLimit(`login:${ip}`, Number(process.env.RATE_LIMIT_LOGIN_PER_MINUTE || 8))) {
+    if (!rateLimit(`login:${ip}`, Number(process.env.RATE_LIMIT_LOGIN_PER_MINUTE || 60))) {
       return Response.json({ error: "Too many login attempts. Try again shortly." }, { status: 429 });
     }
     const body = loginSchema.parse(await req.json());

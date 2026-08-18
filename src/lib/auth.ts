@@ -38,6 +38,15 @@ export async function verifyPassword(password: string, hash: string) {
   return bcrypt.compare(password, hash);
 }
 
+async function cookieSecure() {
+  const explicit = process.env.COOKIE_SECURE;
+  if (explicit === "true") return true;
+  if (explicit === "false") return false;
+  const hdrs = await headers();
+  const proto = (hdrs.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
+  return proto === "https";
+}
+
 async function cookieOptions(remember: boolean) {
   const hours = Number(process.env.SESSION_TTL_HOURS || 12);
   const days = Number(process.env.SESSION_REMEMBER_DAYS || 30);
@@ -45,7 +54,7 @@ async function cookieOptions(remember: boolean) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: await cookieSecure(),
     path: "/",
     maxAge,
   };
