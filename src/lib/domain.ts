@@ -45,7 +45,15 @@ export function guard(user: AuthUser, permission: Permission) {
 }
 
 export async function hostelScope(user: AuthUser, hostelId?: string | null) {
-  const id = hostelId || user.hostelId;
+  let id = hostelId || user.hostelId;
+  if (!id && user.role === Role.OWNER && user.organizationId) {
+    const first = await prisma.hostel.findFirst({
+      where: { organizationId: user.organizationId, deletedAt: null },
+      orderBy: { createdAt: "asc" },
+    });
+    id = first?.id ?? null;
+  }
+  if (!id && user.hostelIds[0]) id = user.hostelIds[0];
   if (!id) throw new AppError("Select a property first.");
   if (user.role === Role.SUPER_ADMIN) return id;
   if (user.role === Role.OWNER) {

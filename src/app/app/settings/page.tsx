@@ -17,6 +17,9 @@ export default async function Page() {
           { name: "graceMinutes", label: "Grace minutes", type: "number" },
           { name: "rules", label: "Hostel rules" },
         ]} />
+        <p className="mt-3 text-sm">
+          Student join code: <span className="font-semibold">{hostel.code}</span>
+        </p>
         <p className="mt-3 text-sm text-soft">Current curfew {hostel.curfewTime}, grace {hostel.graceMinutes} min, auto-approve exit {String(hostel.autoApproveExit)}</p>
       </div>
     </div>

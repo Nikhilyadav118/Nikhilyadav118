@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/components/providers";
+import { AuthBrandPanel } from "@/components/auth-brand";
 
 export default function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const [identifier, setIdentifier] = useState("admin@rentify.test");
-  const [password, setPassword] = useState("Demo@1234");
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,40 +36,42 @@ export default function LoginForm() {
 
   return (
     <main className="grid min-h-screen lg:grid-cols-2">
-      <section className="relative hidden overflow-hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,#5b4dff55,transparent_40%),radial-gradient(circle_at_80%_80%,#14b8a644,transparent_40%)]" />
-        <div className="relative">
-          <p className="text-sm font-semibold tracking-[0.2em] text-white/70">RENTIFY PG</p>
-          <h1 className="mt-6 max-w-md font-display text-5xl font-semibold leading-tight">
-            Smart PG Management. Simple Living.
-          </h1>
-          <p className="mt-4 max-w-sm text-white/70">Everything in your PG, in one place.</p>
-        </div>
-        <ul className="relative space-y-3 text-sm text-white/80">
-          <li>Live occupancy, attendance and gate movement</li>
-          <li>Food, rent, visitors, parking and maintenance</li>
-          <li>QR workflows for security in seconds</li>
-        </ul>
-      </section>
+      <AuthBrandPanel />
       <section className="flex items-center justify-center p-6">
         <form onSubmit={onSubmit} className="card w-full max-w-md p-8" aria-label="Login">
           <p className="text-sm font-semibold tracking-[0.18em] text-brand">RENTIFY PG</p>
           <h2 className="mt-3 font-display text-2xl font-semibold">Welcome back</h2>
-          <p className="mt-1 text-sm text-soft">Sign in to your property workspace.</p>
+          <p className="mt-1 text-sm text-soft">Sign in as a property owner, staff member, or student.</p>
           <div className="mt-6 space-y-4">
             <div>
               <label htmlFor="id">Email / Phone</label>
-              <input id="id" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} className="mt-1" />
+              <input
+                id="id"
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className="mt-1"
+                placeholder="you@email.com"
+                required
+              />
             </div>
             {otpSent ? (
               <div>
                 <label htmlFor="code">One-time code</label>
-                <input id="code" value={code} onChange={(e) => setCode(e.target.value)} className="mt-1" />
+                <input id="code" value={code} onChange={(e) => setCode(e.target.value)} className="mt-1" required />
               </div>
             ) : (
               <div>
                 <label htmlFor="password">Password</label>
-                <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
+                <input
+                  id="password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1"
+                  required
+                />
               </div>
             )}
             <label className="flex items-center gap-2 text-sm text-ink">
@@ -87,14 +90,38 @@ export default function LoginForm() {
                 onClick={async () => {
                   setError(null);
                   if (!otpSent) {
-                    await api("/api/auth/otp", { method: "POST", body: JSON.stringify({ identifier }) });
-                    setOtpSent(true);
+                    if (!identifier.trim()) {
+                      setError("Enter your email or phone first.");
+                      return;
+                    }
+                    try {
+                      await api("/api/auth/otp", { method: "POST", body: JSON.stringify({ identifier }) });
+                      setOtpSent(true);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not send code");
+                    }
                   } else setOtpSent(false);
                 }}
               >
                 {otpSent ? "Use password" : "Use OTP"}
               </button>
             </div>
+            <p className="text-center text-sm text-soft">
+              New here?{" "}
+              <a className="font-semibold text-brand" href="/signup">
+                Create an account
+              </a>
+            </p>
+            <button
+              type="button"
+              className="w-full text-center text-xs text-soft"
+              onClick={() => {
+                setIdentifier("admin@rentify.test");
+                setPassword("Demo@1234");
+              }}
+            >
+              Fill demo admin login
+            </button>
           </div>
         </form>
       </section>

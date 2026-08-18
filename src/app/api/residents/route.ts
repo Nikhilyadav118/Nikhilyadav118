@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { handle, parseJson } from "@/lib/api";
-import { createResident, listResidents } from "@/lib/domain";
+import { createResident, listResidents, hostelScope, guard } from "@/lib/domain";
 import { prisma } from "@/lib/prisma";
-import { hostelScope, guard } from "@/lib/domain";
+import { NotFoundError } from "@/lib/errors";
 
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
@@ -38,7 +38,7 @@ export async function PATCH(req: Request) {
   return handle(async (ctx) => {
     guard(ctx.user, "residents:write");
     const r = await prisma.resident.findUnique({ where: { id: body.id } });
-    if (!r) throw new Error("Resident not found");
+    if (!r) throw new NotFoundError("Resident not found.");
     await hostelScope(ctx.user, r.hostelId);
     return prisma.resident.update({
       where: { id: body.id },

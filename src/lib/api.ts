@@ -38,6 +38,15 @@ export function originOk(req: Request) {
   if (req.method === "GET" || req.method === "HEAD") return true;
   const origin = req.headers.get("origin");
   if (!origin) return true;
-  const app = process.env.APP_URL || "http://localhost:3000";
-  return origin === app || origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1");
+  try {
+    const originUrl = new URL(origin);
+    const host = req.headers.get("host");
+    if (host && originUrl.host === host) return true;
+    const app = process.env.APP_URL;
+    if (app && origin === app) return true;
+    if (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1") return true;
+  } catch {
+    return false;
+  }
+  return false;
 }

@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { cookies, headers } from "next/headers";
-import { Role, UserStatus } from "@prisma/client";
+import { Prisma, PresenceStatus, ResidentStatus, Role, UserStatus } from "@prisma/client";
 import { prisma } from "./prisma";
-import { AppError, UnauthorizedError } from "./errors";
+import { AppError, ConflictError, UnauthorizedError } from "./errors";
+import { nanoid } from "nanoid";
 import { sendMail } from "./email";
 
 const COOKIE = () => process.env.SESSION_COOKIE_NAME || "rentify_session";
@@ -266,4 +267,167 @@ export async function verifyOtp(identifier: string, code: string, remember: bool
   });
   await createSession(user.id, remember);
   return user;
+}
+
+function slugify(value: string) {
+  const base = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 24);
+  return `${base || "pg"}-${nanoid(6).toLowerCase()}`;
+}
+
+function hostelCode(name: string) {
+  const letters = valueLetters(name);
+  return `${letters}${nanoid(3).toUpperCase()}`;
+}
+
+function valueLetters(name: string) {
+  return name.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 3) || "PG";
+}
+
+export type SignupOwnerInput = {
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  organizationName: string;
+  hostelName: string;
+  city?: string;
+};
+
+export type SignupStudentInput = {
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  propertyCode: string;
+};
+
+async function assertUniqueAccount(email: string, phone?: string) {
+  const existing = await prisma.user.findFirst({
+    where: {
+      deletedAt: null,
+      OR: [{ email }, ...(phone ? [{ phone }] : [])],
+    },
+  });
+  if (existing) {
+    throw new ConflictError("An account with that email or phone already exists. Sign in instead.");
+  }
+}
+
+export async function signupOwner(input: SignupOwnerInput, opts?: { session?: boolean }) {
+  const email = input.email.trim().toLowerCase();
+  const phone = input.phone?.trim() || null;
+  await assertUniqueAccount(email, phone || undefined);
+  const passwordHash = await hashPassword(input.password);
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const organization = await tx.organization.create({
+        data: { name: input.organizationName.trim(), slug: slugify(input.organizationName) },
+      });
+      const hostel = await tx.hostel.create({
+        data: {
+          organizationId: organization.id,
+          name: input.hostelName.trim(),
+          code: hostelCode(input.hostelName),
+          city: input.city?.trim() || null,
+        },
+      });
+      const user = await tx.user.create({
+        data: {
+          organizationId: organization.id,
+          hostelId: hostel.id,
+          name: input.name.trim(),
+          email,
+          phone,
+          passwordHash,
+          role: Role.OWNER,
+          status: UserStatus.ACTIVE,
+          emailVerified: new Date(),
+        },
+      });
+      await tx.userPropertyAccess.create({ data: { userId: user.id, hostelId: hostel.id } });
+      const building = await tx.building.create({
+        data: { hostelId: hostel.id, name: "Building A", code: "A" },
+      });
+      const floor = await tx.floor.create({ data: { buildingId: building.id, number: 1, name: "Floor 1" } });
+      const room = await tx.room.create({
+        data: { floorId: floor.id, number: "101", type: "Double", capacity: 2, monthlyRent: 8000 },
+      });
+      await tx.bed.createMany({
+        data: [
+          { roomId: room.id, label: "A" },
+          { roomId: room.id, label: "B" },
+        ],
+      });
+      return { user, hostel };
+    });
+    if (opts?.session !== false) await createSession(created.user.id, true);
+    await requestEmailVerification(created.user.id, email).catch(() => undefined);
+    return { user: created.user, hostelCode: created.hostel.code, hostelName: created.hostel.name };
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      throw new ConflictError("An account with that email or phone already exists. Sign in instead.");
+    }
+    throw e;
+  }
+}
+
+export async function signupStudent(input: SignupStudentInput, opts?: { session?: boolean }) {
+  const email = input.email.trim().toLowerCase();
+  const phone = input.phone?.trim() || null;
+  await assertUniqueAccount(email, phone || undefined);
+  const code = input.propertyCode.trim();
+  const hostel = await prisma.hostel.findFirst({
+    where: {
+      deletedAt: null,
+      OR: [
+        { code: { equals: code, mode: "insensitive" } },
+        { name: { equals: code, mode: "insensitive" } },
+      ],
+    },
+  });
+  if (!hostel) {
+    throw new AppError("We couldn't find that PG. Check the property code from your owner or warden.");
+  }
+  const passwordHash = await hashPassword(input.password);
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const count = await tx.resident.count({ where: { hostelId: hostel.id } });
+      const residentCode = `${hostel.code}-${String(count + 1).padStart(4, "0")}`;
+      const user = await tx.user.create({
+        data: {
+          organizationId: hostel.organizationId,
+          hostelId: hostel.id,
+          name: input.name.trim(),
+          email,
+          phone,
+          passwordHash,
+          role: Role.RESIDENT,
+          status: UserStatus.ACTIVE,
+          emailVerified: new Date(),
+        },
+      });
+      await tx.resident.create({
+        data: {
+          userId: user.id,
+          hostelId: hostel.id,
+          residentCode,
+          status: ResidentStatus.CHECKED_IN,
+          presence: PresenceStatus.INSIDE,
+        },
+      });
+      return user;
+    });
+    if (opts?.session !== false) await createSession(created.id, true);
+    await requestEmailVerification(created.id, email).catch(() => undefined);
+    return { user: created };
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      throw new ConflictError("An account with that email or phone already exists. Sign in instead.");
+    }
+    throw e;
+  }
 }

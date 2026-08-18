@@ -37,6 +37,11 @@ export function toErrorResponse(error: unknown) {
   if (error instanceof AppError) {
     return Response.json({ error: error.message, code: error.code }, { status: error.status });
   }
+  if (error && typeof error === "object" && "issues" in error) {
+    const issues = (error as { issues?: { message?: string }[] }).issues;
+    const message = issues?.[0]?.message || "Invalid input";
+    return Response.json({ error: message, code: "VALIDATION" }, { status: 400 });
+  }
   console.error(error);
   return Response.json(
     { error: "Something went wrong. Please try again.", code: "INTERNAL" },

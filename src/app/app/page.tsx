@@ -1,12 +1,15 @@
 import { requireSession } from "@/lib/auth";
-import { dashboardMetrics } from "@/lib/domain";
+import { dashboardMetrics, hostelScope } from "@/lib/domain";
 import { greetingFor, firstName, money } from "@/lib/utils";
 import { MetricCard } from "@/components/ui";
 import { format } from "date-fns";
+import { prisma } from "@/lib/prisma";
 
 export default async function OverviewPage() {
   const session = await requireSession();
   const data = await dashboardMetrics(session.user);
+  const hid = await hostelScope(session.user).catch(() => null);
+  const hostel = hid ? await prisma.hostel.findUnique({ where: { id: hid } }) : null;
   return (
     <div>
       <p className="text-sm text-soft">{format(new Date(), "EEEE, d MMMM")}</p>
@@ -14,6 +17,12 @@ export default async function OverviewPage() {
         {greetingFor()}, {firstName(session.user.name)} 👋
       </h1>
       <p className="mt-1 text-soft">Here&apos;s what needs your attention today.</p>
+      {hostel ? (
+        <p className="mt-3 text-sm text-soft">
+          Property <span className="font-semibold text-ink">{hostel.name}</span> · student join code{" "}
+          <span className="rounded-lg bg-mute px-2 py-0.5 font-semibold text-ink">{hostel.code}</span>
+        </p>
+      ) : null}
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         <MetricCard label="Total Residents" value={data.totalResidents} />
         <MetricCard label="Occupancy" value={`${data.occupancy}%`} />

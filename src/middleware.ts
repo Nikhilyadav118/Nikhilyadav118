@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 const PUBLIC = [
   "/login",
+  "/signup",
   "/forgot-password",
   "/reset-password",
   "/verify-email",
