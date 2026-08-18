@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f4ef;
+  --bg-elev: #fffcf7;
+  --bg-mute: #efeae1;
+  --ink: #16141f;
+  --ink-soft: #5c5770;
+  --line: #e4ddd0;
+  --brand: #5b4dff;
+  --brand-2: #14b8a6;
+  --ok: #059669;
+  --warn: #d97706;
+  --danger: #e11d48;
+  --ring: #5b4dff;
+  --shadow: 0 10px 30px rgba(22, 20, 31, 0.06);
+}
+
+.dark {
+  --bg: #0f1117;
+  --bg-elev: #171a22;
+  --bg-mute: #1e2330;
+  --ink: #f4f1ea;
+  --ink-soft: #a8a3b8;
+  --line: #2a3142;
+  --brand: #8b83ff;
+  --brand-2: #2dd4bf;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #fb7185;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-elev: var(--bg-elev);
+  --color-mute: var(--bg-mute);
+  --color-ink: var(--ink);
+  --color-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand2: var(--brand-2);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-jakarta);
+  --font-display: var(--font-manrope);
+}
+
+* { border-color: var(--line); }
+
+html, body { height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+h1, h2, h3, .display {
+  font-family: var(--font-manrope), var(--font-jakarta), sans-serif;
+}
+
+::selection { background: color-mix(in oklab, var(--brand) 30%, white); }
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+.card {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.925rem;
+  padding: 0.7rem 1.1rem;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary { background: var(--brand); color: white; }
+.btn-ghost { background: var(--bg-mute); color: var(--ink); }
+.btn-danger { background: var(--danger); color: white; }
+
+input, select, textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  color: var(--ink);
+}
+label { font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); }
